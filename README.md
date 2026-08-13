@@ -32,7 +32,7 @@ python -m venv .venv
 ### 3. Install the required packages
 
 ```powershell
-pip install langgraph crewai openai python-dotenv
+pip install langgraph langchain-openai crewai openai python-dotenv
 ```
 
 ### 4. Create a `.env` file
@@ -50,13 +50,13 @@ The `.env` file is excluded from Git and should not be committed.
 ### LangGraph
 
 ```powershell
-python study_guide_langgraph.py
+python study_guide_langgraph.py "temperature in language models"
 ```
 
 ### CrewAI
 
 ```powershell
-python study_guide_crewai.py
+python study_guide_crewai.py "temperature in language models"
 ```
 
 ## Topics Tested
@@ -88,3 +88,4 @@ CrewAI handled more of the orchestration for me. Instead of manually defining st
 ### What would I choose for this three-task pipeline, and why?
 
 For this simple three-task pipeline, I would choose CrewAI because it requires less orchestration code and the sequential task structure is easy to understand. However, LangGraph gives more explicit control over the state and execution flow, which could be useful for more complex workflows.
+

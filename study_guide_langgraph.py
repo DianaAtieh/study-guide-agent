@@ -1,33 +1,48 @@
+"""
+Module 2 Phase 1 Mini-Project — LangGraph.
+
+Build the same three-task Study Guide Agent in LangGraph and CrewAI.
+
+Run it with your own topic:
+    python study_guide_langgraph.py "temperature in language models"
+"""
+
+from __future__ import annotations
+
 import os
+import sys
 from typing import TypedDict
-from dotenv import load_dotenv
-from openai import OpenAI
-from langgraph.graph import StateGraph, START, END
+
+from dotenv import find_dotenv, load_dotenv
+from langgraph.graph import END, StateGraph
+from langchain_openai import ChatOpenAI
 
 
-# 1. Load environment variables
-
+# Find the .env file
 load_dotenv()
+load_dotenv(find_dotenv(usecwd=True))
 
-API_KEY = os.getenv("OPENROUTER_API_KEY")
+api_key = os.environ.get("OPENROUTER_API_KEY")
 
-if not API_KEY:
-    raise ValueError("OPENROUTER_API_KEY is missing")
+if not api_key:
+    raise RuntimeError(
+        "OPENROUTER_API_KEY not found.\n"
+        "Create a file named .env in your project folder containing:\n"
+        "    OPENROUTER_API_KEY=sk-or-...\n"
+        "then run this script again."
+    )
 
 
-# 2. Model configuration
-
-MODEL = "openai/gpt-4o-mini"
-BASE_URL = "https://openrouter.ai/api/v1"
-
-client = OpenAI(
-    api_key=API_KEY,
-    base_url=BASE_URL,
+# 1. Configure the OpenRouter model
+llm = ChatOpenAI(
+    model="openai/gpt-4o-mini",
+    temperature=0,
+    base_url="https://openrouter.ai/api/v1",
+    api_key=api_key,
 )
 
 
-# 3. Define the LangGraph state
-
+# Shared state
 class StudyGuideState(TypedDict):
     topic: str
     explanation: str
@@ -35,167 +50,91 @@ class StudyGuideState(TypedDict):
     quiz: str
 
 
-# 4. Helper function for calling the model
+# Task 1
+def explain_topic(state: StudyGuideState) -> StudyGuideState:
+    """Task 1: explain the topic in plain language."""
 
-def call_model(messages):
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
+    response = llm.invoke(
+        f"Explain {state['topic']} in 2-3 plain-language sentences for a beginner. "
+        "Use the commonly accepted technical meaning of the topic. "
+        "If the topic has a specific established definition, use that definition "
+        "rather than inventing a generic interpretation. "
+        "Do not invent facts or statistics. "
+        "Do not create an example or quiz yet."
     )
 
-    return response.choices[0].message.content
+    return {**state, "explanation": response.content}
 
 
-# 5. Node 1: Explain the topic
+# Task 2
+def create_example(state: StudyGuideState) -> StudyGuideState:
+    """Task 2: use the explanation to create an example and misconception."""
 
-def explain_topic(state: StudyGuideState):
-    topic = state["topic"]
+    response = llm.invoke(
+        f"Topic: {state['topic']}\n\n"
+        f"Explanation:\n{state['explanation']}\n\n"
+        "Using the topic and explanation above, create one practical example "
+        "and one common misconception. Clearly distinguish the practical "
+        "example from the misconception."
+    )
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are a patient study guide teacher. "
-                "Create accurate and understandable learning material. "
-                "Do not invent facts or statistics."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-               f"Explain the topic '{topic}' in 2-3 plain-language sentences. "
-                "Use the commonly accepted technical meaning of the topic. "
-                "If the topic has a specific established definition, use that definition "
-                "rather than inventing a generic interpretation. "
-                "Do not create an example or quiz yet."
-            ),
-        },
-    ]
-
-    explanation = call_model(messages)
-
-    return {
-        "explanation": explanation
-    }
+    return {**state, "example": response.content}
 
 
-# 6. Node 2: Create example and misconception
+# Task 3
+def create_quiz(state: StudyGuideState) -> StudyGuideState:
+    """Task 3: use earlier state to create three questions and answers."""
 
-def create_example(state: StudyGuideState):
-    topic = state["topic"]
-    explanation = state["explanation"]
+    response = llm.invoke(
+        f"Topic: {state['topic']}\n\n"
+        f"Explanation:\n{state['explanation']}\n\n"
+        f"Example and misconception:\n{state['example']}\n\n"
+        "Create exactly three quiz questions based on the material above, "
+        "followed by a matching answer key."
+    )
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are a patient study guide teacher. "
-                "Create accurate and understandable learning material. "
-                "Do not invent facts."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Topic: {topic}\n\n"
-                f"Explanation:\n{explanation}\n\n"
-                "Based on the topic and explanation above, provide:\n"
-                "1. One practical example.\n"
-                "2. One common misconception.\n"
-                "Clearly label and distinguish the practical example "
-                "from the misconception."
-            ),
-        },
-    ]
-
-    example = call_model(messages)
-
-    return {
-        "example": example
-    }
+    return {**state, "quiz": response.content}
 
 
-# 7. Node 3: Create the quiz
+# Build the graph
+def build_graph():
+    graph = StateGraph(StudyGuideState)
 
-def create_quiz(state: StudyGuideState):
-    topic = state["topic"]
-    explanation = state["explanation"]
-    example = state["example"]
+    graph.add_node("explain_topic", explain_topic)
+    graph.add_node("create_example", create_example)
+    graph.add_node("create_quiz", create_quiz)
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are a patient study guide teacher. "
-                "Create accurate and understandable learning material. "
-                "Do not invent facts."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Topic: {topic}\n\n"
-                f"Explanation:\n{explanation}\n\n"
-                f"Example and misconception:\n{example}\n\n"
-                "Create exactly three quiz questions based on the material above. "
-                "After the three questions, provide an answer key with the answer "
-                "to each question. "
-                "Do not create more than three questions."
-            ),
-        },
-    ]
+    graph.set_entry_point("explain_topic")
 
-    quiz = call_model(messages)
+    graph.add_edge("explain_topic", "create_example")
+    graph.add_edge("create_example", "create_quiz")
+    graph.add_edge("create_quiz", END)
 
-    return {
-        "quiz": quiz
-    }
+    return graph.compile()
 
 
-# 8. Build the LangGraph graph
+# Run the graph
+def run_study_guide(topic: str) -> StudyGuideState:
+    app = build_graph()
 
-builder = StateGraph(StudyGuideState)
-
-builder.add_node("explain_topic", explain_topic)
-builder.add_node("create_example", create_example)
-builder.add_node("create_quiz", create_quiz)
-
-
-# 9. Add explicit edges
-
-builder.add_edge(START, "explain_topic")
-builder.add_edge("explain_topic", "create_example")
-builder.add_edge("create_example", "create_quiz")
-builder.add_edge("create_quiz", END)
-
-
-# 10. Compile the graph
-
-graph = builder.compile()
-
-
-# 11. Run the Study Guide Agent
-
-topic = "temperature in language models"
-
-result = graph.invoke(
-    {
+    initial_state: StudyGuideState = {
         "topic": topic,
         "explanation": "",
         "example": "",
         "quiz": "",
     }
-)
+
+    return app.invoke(initial_state)
 
 
-# 12. Print the complete study guide
+# Main program
+if __name__ == "__main__":
+    topic = " ".join(sys.argv[1:]).strip() or "Model Context Protocol"
 
-print("\n## Explanation")
-print(result["explanation"])
+    result = run_study_guide(topic)
 
-print("\n## Example and misconception")
-print(result["example"])
-
-print("\n## Quiz")
-print(result["quiz"])
-
+    print(f"# Study Guide: {result['topic']}\n")
+    print("## Explanation\n", result["explanation"])
+    print("\n## Example and misconception\n", result["example"])
+    print("\n## Quiz\n", result["quiz"])
+    
